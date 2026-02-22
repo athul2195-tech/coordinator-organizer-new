@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coordinator Panel – Preview</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+
+        /* Slide-in animation for modal */
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(24px); }
+            to   { opacity: 1; transform: translateY(0);    }
+        }
+        .animate-slide-up { animation: slideUp 0.22s ease-out forwards; }
+
+        /* Fade in for rows */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateX(-6px); }
+            to   { opacity: 1; transform: translateX(0);    }
+        }
+        .animate-fade-in { animation: fadeIn 0.18s ease-out forwards; }
+
+        /* Subtle pulse badge */
+        @keyframes badge-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0.4); }
+            50%       { box-shadow: 0 0 0 6px rgba(59,130,246,0);  }
+        }
+        .badge-pulse { animation: badge-pulse 2.2s infinite; }
+
+        /* Spinner */
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spinner { animation: spin 0.75s linear infinite; }
+    </style>
+</head>
+<body class="bg-gray-100 font-sans p-6" x-data="coordinatorApp()" x-init="init()">
+
+<!-- ============================================================
+     ANSWER VIEWER MODAL
+     ============================================================ -->
+<div x-cloak x-show="modal.open"
+     class="fixed inset-0 z-50 flex items-center justify-center p-4"
+     @keydown.escape.window="closeModal()">
+
+    <!-- Backdrop -->
+    <div class="absolute inset-0 bg-black/40 backdrop-blur-sm" @click="closeModal()"></div>
+
+    <!-- Panel -->
+    <div class="animate-slide-up relative bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden z-10">
+
+        <!-- Header bar -->
+        <div class="bg-gradient-to-r from-blue-600 to-indigo-600 px-6 py-4 flex items-center justify-between">
+            <div>
+                <p class="text-xs font-bold uppercase tracking-widest text-blue-200 mb-0.5">Student Answer</p>
+                <h3 class="text-white font-bold text-lg leading-tight" x-text="modal.student?.username ?? '—'"></h3>
+            </div>
+            <div class="flex items-center gap-3">
+                <span class="bg-white/20 text-white text-xs font-bold px-3 py-1 rounded-full"
+                      x-text="modal.student?.type === 'online' ? '🖥 Online' : '📄 Scanned'"></span>
+                <button @click="closeModal()" class="text-white/70 hover:text-white transition text-xl leading-none">&times;</button>
+            </div>
+        </div>
+
+        <!-- Body -->
+        <div class="p-6 max-h-[70vh] overflow-y-auto space-y-4">
+
+            <!-- Exam meta -->
+            <div class="flex gap-3 text-xs">
+                <div class="bg-gray-50 border rounded-lg px-3 py-2 flex-1">
+                    <p class="text-gray-400 uppercase font-bold tracking-wider mb-0.5">Exam ID</p>
+                    <p class="font-mono font-bold text-gray-700" x-text="modal.student?.exam_id?.substring(0,8) ?? '—'"></p>
+                </div>
+                <div class="bg-gray-50 border rounded-lg px-3 py-2 flex-1">
+                    <p class="text-gray-400 uppercase font-bold tracking-wider mb-0.5">Submitted</p>
+                    <p class="font-mono font-bold text-gray-700" x-text="modal.student?.submitted_at ?? 'N/A'"></p>
+                </div>
+                <div class="bg-gray-50 border rounded-lg px-3 py-2 flex-1">
+                    <p class="text-gray-400 uppercase font-bold tracking-wider mb-0.5">Score</p>
+                    <p class="font-mono font-bold text-gray-700" x-text="modal.student?.score != null ? modal.student.score : 'Pending'"></p>
+                </div>
+            </div>
+
+            <!-- Answers JSON (online) -->
+            <template x-if="modal.student?.type === 'online' && modal.student?.answers">
+                <div>
+                    <p class="text-xs font-bold uppercase text-gray-500 mb-2">Submitted Answers</p>
+                    <div class="bg-gray-900 rounded-xl overflow-hidden">
+                        <div class="flex items-center justify-between px-4 py-2 bg-gray-800">
+                            <span class="text-gray-400 text-xs font-mono">answers.json</span>
+                            <button @click="copyJson(modal.student.answers)"
+                                    class="text-gray-400 hover:text-white text-xs transition">Copy</button>
+                        </div>
+                        <pre class="p-4 text-green-400 font-mono text-xs overflow-x-auto leading-relaxed"
+                             x-text="JSON.stringify(modal.student.answers, null, 2)"></pre>
+                    </div>
+                </div>
+            </template>
+
+            <!-- Scanned image preview -->
+            <template x-if="modal.student?.type === 'scanned'">
+                <div>
+                    <p class="text-xs font-bold uppercase text-gray-500 mb-2">Scanned Answer Sheet</p>
+                    <div class="bg-gray-50 border-2 border-dashed border-gray-200 rounded-xl p-4 text-center">
+                        <template x-if="modal.student?.image_url">
+                            <img :src="modal.student.image_url" alt="Scanned sheet"
+                                 class="mx-auto max-h-80 rounded-lg shadow">
+                        </template>
+                        <template x-if="!modal.student?.image_url">
+                            <div class="py-10 text-gray-400">
+                                <svg class="mx-auto w-10 h-10 mb-2 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                                          d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414A1 1 0 0119 9.414V19a2 2 0 01-2 2z"/>
+                                </svg>
+                                <p class="text-sm font-medium">No image extracted yet</p>
+                                <p class="text-xs mt-0.5">Run "Split into Answers" from the Organizer console first.</p>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </template>
+
+            <!-- Uploaded evidence file -->
+            <template x-if="modal.student?.file_id">
+                <div>
+                    <p class="text-xs font-bold uppercase text-gray-500 mb-2">Attached Evidence</p>
+                    <div class="flex items-center gap-3 bg-blue-50 border border-blue-100 rounded-lg px-4 py-3">
+                        <svg class="w-5 h-5 text-blue-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                  d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/>
+                        </svg>
+                        <code class="text-xs text-blue-800 font-mono break-all" x-text="modal.student.file_id"></code>
+                    </div>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- Footer -->
+        <div class="border-t px-6 py-3 bg-gray-50 flex justify-end">
+            <button @click="closeModal()"
+                    class="bg-gray-200 hover:bg-gray-300 text-gray-700 text-sm font-bold px-5 py-2 rounded-lg transition">
+                Close
+            </button>
+        </div>
+    </div>
+</div>
+
+
+<!-- ============================================================
+     COORDINATOR PANEL (drop this <template x-if="..."> block
+     inside your main authApp dashboard section)
+     ============================================================ -->
+<template x-if="user.role === 'coordinator'">
+    <div class="bg-white rounded-2xl shadow-md border-t-4 border-blue-500 overflow-hidden">
+
+        <!-- Panel Header -->
+        <div class="px-6 pt-6 pb-4 border-b flex items-center justify-between">
+            <div>
+                <h2 class="text-xl font-bold text-gray-800">Coordinator Panel</h2>
+                <p class="text-xs text-gray-400 mt-0.5">Manage submissions and student access</p>
+            </div>
+            <span class="badge-pulse bg-blue-100 text-blue-700 text-xs font-bold px-3 py-1 rounded-full">
+                <span x-text="exams.length"></span> Exam<span x-show="exams.length !== 1">s</span>
+            </span>
+        </div>
+
+        <!-- Exam accordion list -->
+        <div class="divide-y" x-show="exams.length > 0">
+            <template x-for="(exam, ei) in exams" :key="exam.id">
+                <div class="bg-white">
+
+                    <!-- Exam row header -->
+                    <button @click="toggleExam(exam.id)"
+                            class="w-full flex items-center justify-between px-6 py-4 hover:bg-gray-50 transition text-left group">
+                        <div class="flex items-center gap-3">
+                            <span class="w-8 h-8 rounded-full bg-blue-50 border border-blue-200 text-blue-600 text-xs font-bold flex items-center justify-center"
+                                  x-text="ei + 1"></span>
+                            <div>
+                                <p class="text-sm font-bold text-gray-800">Exam</p>
+                                <p class="font-mono text-xs text-gray-400" x-text="exam.id.substring(0,16) + '…'"></p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-xs text-gray-400">
+                                <span x-text="(exam.students || []).length"></span> student(s)
+                            </span>
+                            <svg class="w-4 h-4 text-gray-400 transition-transform duration-200"
+                                 :class="openExam === exam.id ? 'rotate-180' : ''"
+                                 fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
+                            </svg>
+                        </div>
+                    </button>
+
+                    <!-- Expanded content -->
+                    <div x-show="openExam === exam.id"
+                         x-transition:enter="transition ease-out duration-200"
+                         x-transition:enter-start="opacity-0 -translate-y-2"
+                         x-transition:enter-end="opacity-100 translate-y-0"
+                         class="px-6 pb-6 space-y-5">
+
+                        <!-- ── SECTION 1: Online Responses ── -->
+                        <div>
+                            <div class="flex items-center gap-2 mb-3">
+                                <span class="w-5 h-5 rounded bg-green-100 text-green-600 flex items-center justify-center text-xs">🖥</span>
+                                <h4 class="text-xs font-bold uppercase text-gray-600 tracking-wider">Online Responses</h4>
+                                <span class="ml-auto text-xs text-gray-400"
+                                      x-text="(exam.onlineStudents || []).length + ' submitted'"></span>
+                            </div>
+
+                            <!-- Loading state -->
+                            <div x-show="exam.loadingOnline" class="flex items-center gap-2 py-3 text-gray-400 text-sm">
+                                <svg class="spinner w-4 h-4" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
+                                </svg>
+                                Loading responses…
+                            </div>
+
+                            <!-- Empty state -->
+                            <div x-show="!exam.loadingOnline && !(exam.onlineStudents || []).length"
+                                 class="text-center py-6 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                                <p class="text-sm text-gray-400">No online responses yet.</p>
+                            </div>
+
+                            <!-- Response rows -->
+                            <div x-show="!exam.loadingOnline && (exam.onlineStudents || []).length"
+                                 class="rounded-xl border overflow-hidden shadow-sm">
+                                <table class="w-full text-sm">
+                                    <thead class="bg-gray-50 border-b">
+                                        <tr>
+                                            <th class="text-left text-xs font-bold uppercase text-gray-400 tracking-wider px-4 py-2">Student</th>
+                                            <th class="text-left text-xs font-bold uppercase text-gray-400 tracking-wider px-4 py-2">Submitted</th>
+                                            <th class="text-left text-xs font-bold uppercase text-gray-400 tracking-wider px-4 py-2">Score</th>
+                                            <th class="px-4 py-2"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y">
+                                        <template x-for="(s, si) in (exam.onlineStudents || [])" :key="s.username">
+                                            <tr class="animate-fade-in hover:bg-blue-50/40 transition"
+                                                :style="`animation-delay:${si * 40}ms; opacity:0; animation-fill-mode:forwards`">
+                                                <td class="px-4 py-3 font-bold text-gray-800" x-text="s.username"></td>
+                                                <td class="px-4 py-3 text-gray-500 text-xs" x-text="s.submitted_at ?? '—'"></td>
+                                                <td class="px-4 py-3">
+                                                    <span :class="s.score != null
+                                                                    ? 'bg-green-100 text-green-700'
+                                                                    : 'bg-amber-100 text-amber-700'"
+                                                          class="text-xs font-bold px-2 py-0.5 rounded-full"
+                                                          x-text="s.score != null ? s.score : 'Pending'"></span>
+                                                </td>
+                                                <td class="px-4 py-3 text-right">
+                                                    <button @click="openAnswerModal({...s, type:'online', exam_id: exam.id})"
+                                                            class="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition">
+                                                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                                                  d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
+                                                        </svg>
+                                                        View Answer
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        </template>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- ── DIVIDER ── -->
+                        <div class="flex items-center gap-3">
+                            <div class="flex-1 h-px bg-gray-200"></div>
+                            <span class="text-xs text-gray-400 uppercase tracking-wider font-bold">Bulk Upload</span>
+                            <div class="flex-1 h-px bg-gray-200"></div>
+                        </div>
+
+                        <!-- ── SECTION 2: Add Individual Student ── -->
+                        <div>
+                            <h4 class="text-xs font-bold uppercase text-gray-500 tracking-wider mb-2">Add Individual Student</h4>
+                            <div class="flex gap-2">
+                                <input type="text"
+                                       :id="'stud-' + exam.id"
+                                       placeholder="Student username"
+                                       class="flex-1 text-sm px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-300 transition">
+                                <button @click="addStudent(exam.id)"
+                                        class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-bold transition shrink-0">
+                                    Add
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- ── SECTION 3: Bulk Scan Upload ── -->
+                        <div class="bg-gray-50 border-2 border-dashed border-gray-200 rounded-xl p-5 space-y-3">
+                            <div class="flex items-center gap-2">
+                                <span class="text-gray-500 text-base">📄</span>
+                                <h4 class="text-xs font-bold uppercase text-gray-600 tracking-wider">Bulk Scanned Submission</h4>
+                            </div>
+
+                            <!-- Student list input -->
+                            <div>
+                                <label class="block text-[10px] font-bold uppercase text-gray-400 mb-1">
+                                    Student Usernames (in order, comma-separated)
+                                </label>
+                                <input type="text"
+                                       :id="'bulk-studs-' + exam.id"
+                                       placeholder="alice, bob, charlie, …"
+                                       class="w-full text-xs px-3 py-2 border bg-white rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-300 transition">
+                            </div>
+
+                            <!-- File upload row -->
+                            <div class="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                                <label class="flex-1 flex items-center gap-2 bg-white border rounded-lg px-3 py-2 cursor-pointer hover:border-blue-300 transition group">
+                                    <svg class="w-4 h-4 text-gray-400 group-hover:text-blue-500 transition shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                              d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+                                    </svg>
+                                    <span class="text-xs text-gray-500 group-hover:text-blue-600 transition"
+                                          :id="'pdf-label-' + exam.id">Choose PDF…</span>
+                                    <input type="file"
+                                           :id="'pdf-' + exam.id"
+                                           accept="application/pdf"
+                                           class="sr-only"
+                                           @change="updatePdfLabel(exam.id, $event)">
+                                </label>
+
+                                <button @click="uploadScannedPDF(exam.id)"
+                                        :disabled="exam.uploading"
+                                        class="flex items-center gap-2 justify-center bg-gray-800 hover:bg-gray-900 disabled:opacity-50 disabled:cursor-not-allowed text-white px-5 py-2 rounded-lg text-xs font-bold uppercase tracking-wide transition shrink-0">
+                                    <template x-if="exam.uploading">
+                                        <svg class="spinner w-4 h-4" fill="none" viewBox="0 0 24 24">
+                                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+                                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"/>
+                                        </svg>
+                                    </template>
+                                    <span x-text="exam.uploading ? 'Uploading…' : 'Upload PDF'"></span>
+                                </button>
+                            </div>
+
+                            <!-- Per-exam feedback -->
+                            <p x-show="exam.uploadMsg"
+                               x-text="exam.uploadMsg"
+                               :class="exam.uploadError ? 'text-red-600 bg-red-50 border-red-200' : 'text-green-700 bg-green-50 border-green-200'"
+                               class="text-xs font-medium px-3 py-2 rounded-lg border"></p>
+                        </div>
+
+                    </div><!-- end expanded -->
+                </div>
+            </template>
+        </div>
+
+        <!-- Empty state -->
+        <div x-show="!exams.length" class="text-center py-12 text-gray-400">
+            <p class="text-sm">No exams assigned yet.</p>
+        </div>
+
+    </div>
+</template>
+
+<!-- ============================================================
+     DEMO / PREVIEW WRAPPER (remove this in production)
+     ============================================================ -->
+<script>
+    const API_URL = 'http://localhost:8000';
+
+    function coordinatorApp() {
+        return {
+            /* ── auth state (mirrors your authApp) ── */
+            user: { username: 'demo_coord', role: 'coordinator' },
+            isLoggedIn: true,
+            message: '',
+            isError: false,
+
+            /* ── exam state ── */
+            exams: [],
+            openExam: null,
+
+            /* ── modal state ── */
+            modal: { open: false, student: null },
+
+            /* ── lifecycle ── */
+            async init() {
+                await this.fetchExams();
+                // auto-open first exam for demo
+                if (this.exams.length) {
+                    this.openExam = this.exams[0].id;
+                    await this.loadOnlineResponses(this.exams[0]);
+                }
+            },
+
+            /* ── fetch exams assigned to this coordinator ── */
+            async fetchExams() {
+                const token = localStorage.getItem('token');
+                try {
+                    const res = await fetch(`${API_URL}/get-exams`, {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        this.exams = (data.exams || []).map(e => ({
+                            ...e,
+                            onlineStudents: [],
+                            loadingOnline: false,
+                            uploading: false,
+                            uploadMsg: '',
+                            uploadError: false
+                        }));
+                    }
+                } catch (e) {
+                    /* 
+                     * DEMO FALLBACK — remove when backend is live 
+                     */
+                    this.exams = [
+                        {
+                            id: 'exam-aabbccdd-eeff-0011-2233-445566778899',
+                            onlineStudents: [
+                                { username: 'alice',   submitted_at: '2025-06-10 09:14', score: 87,   answers: { q1: 'Paris', q2: 'Mitosis', q3: 'Newton' }, file_id: null },
+                                { username: 'bob',     submitted_at: '2025-06-10 09:31', score: null, answers: { q1: 'London', q2: 'Meiosis'  }, file_id: 'img_abc123' },
+                                { username: 'charlie', submitted_at: '2025-06-10 10:02', score: 74,   answers: { q1: 'Paris', q2: 'Mitosis', q3: 'Einstein' }, file_id: null }
+                            ],
+                            loadingOnline: false,
+                            uploading: false,
+                            uploadMsg: '',
+                            uploadError: false
+                        }
+                    ];
+                }
+            },
+
+            /* ── toggle accordion & lazy-load online responses ── */
+            async toggleExam(examId) {
+                if (this.openExam === examId) {
+                    this.openExam = null;
+                    return;
+                }
+                this.openExam = examId;
+                const exam = this.exams.find(e => e.id === examId);
+                if (exam && !exam.onlineStudents.length) {
+                    await this.loadOnlineResponses(exam);
+                }
+            },
+
+            /* ── load online responses for an exam ── */
+            async loadOnlineResponses(exam) {
+                exam.loadingOnline = true;
+                const token = localStorage.getItem('token');
+                try {
+                    const res = await fetch(`${API_URL}/get-results/${exam.id}`, {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        exam.onlineStudents = (data.results || []).map(r => ({
+                            username:     r.username,
+                            submitted_at: r.submitted_at ?? null,
+                            score:        r.score ?? null,
+                            answers:      r.answers,
+                            file_id:      r.file_id ?? null
+                        }));
+                    }
+                } catch (e) {
+                    /* demo data already seeded in fetchExams fallback */
+                } finally {
+                    exam.loadingOnline = false;
+                }
+            },
+
+            /* ── answer modal ── */
+            openAnswerModal(student) {
+                this.modal.student = student;
+                this.modal.open   = true;
+            },
+            closeModal() {
+                this.modal.open    = false;
+                this.modal.student = null;
+            },
+
+            /* ── copy JSON helper ── */
+            copyJson(obj) {
+                navigator.clipboard.writeText(JSON.stringify(obj, null, 2))
+                    .then(() => alert('Copied to clipboard!'));
+            },
+
+            /* ── update file label on select ── */
+            updatePdfLabel(examId, event) {
+                const file  = event.target.files[0];
+                const label = document.getElementById('pdf-label-' + examId);
+                if (label) label.textContent = file ? file.name : 'Choose PDF…';
+            },
+
+            /* ── add individual student (mirrors original authApp.addStudent) ── */
+            async addStudent(examId) {
+                const input   = document.getElementById('stud-' + examId);
+                const username = input.value.trim();
+                if (!username) return;
+
+                const token = localStorage.getItem('token');
+                try {
+                    const res = await fetch(`${API_URL}/add-student`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                        body: JSON.stringify({ examId, studentUsername: username })
+                    });
+                    if (!res.ok) throw new Error('Failed to add student');
+                    this.showMsg(`Added ${username} successfully!`, false);
+                    input.value = '';
+                } catch (e) {
+                    this.showMsg(e.message, true);
+                }
+            },
+
+            /* ── bulk scan PDF upload (mirrors original authApp.uploadScannedPDF) ── */
+            async uploadScannedPDF(examId) {
+                const exam         = this.exams.find(e => e.id === examId);
+                const fileInput    = document.getElementById('pdf-' + examId);
+                const studInput    = document.getElementById('bulk-studs-' + examId);
+                const file         = fileInput?.files[0];
+                const studentStr   = studInput?.value ?? '';
+
+                if (!file) {
+                    exam.uploadMsg   = 'Please choose a PDF file first.';
+                    exam.uploadError = true;
+                    return;
+                }
+
+                const students = studentStr.split(',').map(s => s.trim()).filter(Boolean);
+                exam.uploading   = true;
+                exam.uploadMsg   = '';
+                exam.uploadError = false;
+
+                const token    = localStorage.getItem('token');
+                const formData = new FormData();
+                formData.append('file', file);
+
+                try {
+                    /* Step 1 – upload PDF */
+                    const uploadRes  = await fetch(`${API_URL}/upload-pdf`, {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${token}` },
+                        body: formData
+                    });
+                    const uploadData = await uploadRes.json();
+                    if (!uploadRes.ok) throw new Error(uploadData.detail || 'PDF upload failed');
+
+                    /* Step 2 – save record */
+                    const recordRes  = await fetch(`${API_URL}/save-scanned-record`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                        body: JSON.stringify({ examId, students, pdf: uploadData.id })
+                    });
+                    const recordData = await recordRes.json();
+                    if (!recordRes.ok) throw new Error(recordData.detail || 'Record save failed');
+
+                    exam.uploadMsg   = '✓ Answer sheet and student list submitted successfully!';
+                    exam.uploadError = false;
+                    if (fileInput)  fileInput.value  = '';
+                    if (studInput)  studInput.value  = '';
+                    document.getElementById('pdf-label-' + examId).textContent = 'Choose PDF…';
+                } catch (e) {
+                    exam.uploadMsg   = e.message;
+                    exam.uploadError = true;
+                } finally {
+                    exam.uploading = false;
+                }
+            },
+
+            /* ── global message helper ── */
+            showMsg(msg, isErr) {
+                this.message = msg;
+                this.isError = isErr;
+                setTimeout(() => { this.message = ''; }, 4000);
+            }
+        };
+    }
+</script>
+
+</body>
+</html>
